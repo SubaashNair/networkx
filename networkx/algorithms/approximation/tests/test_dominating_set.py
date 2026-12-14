@@ -1,3 +1,6 @@
+import itertools
+import random
+
 import pytest
 
 import networkx as nx
@@ -92,3 +95,70 @@ class TestMinWeightDominatingSet:
         graph = nx.Graph()  # empty Networkx graph
         with pytest.raises(ValueError, match="Expected non-empty NetworkX graph!"):
             min_edge_dominating_set(graph)
+
+
+def _is_edge_dominating_set(G, dom_set):
+    """Return True if `dom_set` is a set of edges of `G` dominating every
+    edge of `G`, including self-loops."""
+    if not all(G.has_edge(u, v) for u, v in dom_set):
+        return False
+    covered = {n for edge in dom_set for n in edge}
+    return all(u in covered or v in covered for u, v in G.edges())
+
+
+class TestMinEdgeDominatingSetSelfLoops:
+    """Regression tests for #9108: self-loops must be dominated."""
+
+    def test_single_selfloop(self):
+        G = nx.Graph([(0, 0)])
+        assert min_edge_dominating_set(G) == {(0, 0)}
+
+    def test_unmatched_selfloop(self):
+        # (1, 2) is matched first, so node 0 is unmatched.
+        G = nx.Graph([(1, 2), (0, 1), (0, 0)])
+        dom_set = min_edge_dominating_set(G)
+        assert dom_set == {(1, 2), (0, 0)}
+        assert _is_edge_dominating_set(G, dom_set)
+
+    def test_selfloop_on_matched_node(self):
+        # (0, 1) is matched, which already dominates the self-loop on 0.
+        G = nx.Graph([(0, 1), (0, 0)])
+        assert min_edge_dominating_set(G) == {(0, 1)}
+
+    def test_isolated_selfloops(self):
+        G = nx.Graph([(0, 0), (1, 1), (2, 2), (3, 4)])
+        dom_set = min_edge_dominating_set(G)
+        assert dom_set == {(0, 0), (1, 1), (2, 2), (3, 4)}
+        assert _is_edge_dominating_set(G, dom_set)
+
+    def test_multigraph_not_implemented(self):
+        G = nx.MultiGraph([(0, 0), (0, 0), (1, 2)])
+        with pytest.raises(nx.NetworkXNotImplemented):
+            min_edge_dominating_set(G)
+
+    @pytest.mark.parametrize("seed", range(10))
+    def test_random_graphs_with_selfloops(self, seed):
+        G = nx.gnp_random_graph(20, 0.1, seed=seed)
+        rng = random.Random(seed)
+        G.add_edges_from((u, u) for u in rng.sample(list(G), 8))
+        dom_set = min_edge_dominating_set(G)
+        assert _is_edge_dominating_set(G, dom_set)
+
+    @pytest.mark.parametrize("seed", range(10))
+    def test_approximation_bound(self, seed):
+        # Compare against a brute-force optimum on small graphs.
+        G = nx.gnp_random_graph(7, 0.3, seed=seed)
+        rng = random.Random(seed)
+        G.add_edges_from((u, u) for u in rng.sample(list(G), 4))
+        edges = list(G.edges())
+        opt = next(
+            k
+            for k in range(len(edges) + 1)
+            if any(
+                _is_edge_dominating_set(G, set(c))
+                for c in itertools.combinations(edges, k)
+            )
+        )
+        dom_set = min_edge_dominating_set(G)
+        assert _is_edge_dominating_set(G, dom_set)
+        assert len(dom_set) <= 2 * opt

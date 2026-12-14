@@ -138,6 +138,12 @@ def min_edge_dominating_set(G):
     >>> nx.approximation.min_edge_dominating_set(G)
     {(0, 1), (4, 9), (6, 8), (5, 7), (2, 3)}
 
+    Self-loops are dominated as well:
+
+    >>> G = nx.Graph([(1, 2), (0, 1), (0, 0)])
+    >>> sorted(nx.approximation.min_edge_dominating_set(G))
+    [(0, 0), (1, 2)]
+
     Raises
     ------
     ValueError
@@ -147,8 +153,20 @@ def min_edge_dominating_set(G):
     -----
     The algorithm computes an approximate solution to the edge dominating set
     problem. The result is no more than 2 * OPT in terms of size of the set.
-    Runtime of the algorithm is $O(|E|)$.
+
+    The solution is a maximal matching, extended by one self-loop ``(u, u)``
+    for every unmatched node ``u`` that has a self-loop. The chosen edges are
+    pairwise node-disjoint and each must share a node with some edge of an
+    optimal solution. Since an edge has at most two endpoints, the 2 * OPT
+    bound still holds.
+
+    Runtime of the algorithm is $O(|V| + |E|)$.
     """
     if not G:
         raise ValueError("Expected non-empty NetworkX graph!")
-    return maximal_matching(G)
+    dom_set = maximal_matching(G)
+    # maximal_matching ignores self-loops. A self-loop on a matched node is
+    # already dominated, so only add those on unmatched nodes.
+    matched = {u for edge in dom_set for u in edge}
+    dom_set.update((u, u) for u in nx.nodes_with_selfloops(G) if u not in matched)
+    return dom_set
